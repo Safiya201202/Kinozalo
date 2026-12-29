@@ -20,7 +20,7 @@ Ikki xarita (xona yaratishda tanlanadi):
 | 4. Chiroq tugmasi hammaga sinxron, "faqat ega" sozlamasi | ✅ |
 | 5. Fazoviy ovozli suhbat (LiveKit), mikrofon (M), ovoz sozlamalari | ✅ |
 | 6. Ekran ulashish (zal ekrani, jonli ekran nuri, stereo kino ovozi, to'liq ekran V) | ✅ |
-| 7. Ruxsatlar (presenter, kick, mute) | ⏳ |
+| 7. Ruxsatlar (presenter, kick, mute) | ✅ |
 | 8. O'rindiqqa o'tirish (E), harakatlar (Q), fonar (F) | ✅ |
 | 9. Polish, optimizatsiya, deploy | ✅ |
 | O'rmon xaritasi: relyef, gulxan maydoni, olov, o'rmon, qasr, atmosfera, ritsarlar | ✅ |
@@ -114,8 +114,11 @@ Konsolda `__debug.tone(440)` mikrofon o'rniga ohang yuboradi, `__debug.voice()` 
 
 ## Ekran ulashish qanday ishlaydi
 
-- Hozircha faqat xona egasi ulashadi (`RoomInfo.presenterId`). Egasi chiqib ketsa yangi egaga
-  huquq LiveKit API orqali qayta ulanishsiz beriladi (`setSharePermission`, `server/src/voice.ts`).
+- Odatda xona egasi ulashadi; u `Esc` menyusidagi ro'yxatdan 🖥 bilan huquqni boshqaga berishi mumkin
+  (`RoomInfo.presenterId`). Ulashuvchi chiqib ketsa huquq egaga qaytadi. Ruxsatlar LiveKit API orqali
+  qayta ulanishsiz yangilanadi (`setVoiceRights`, `server/src/voice.ts`).
+- Egasi mehmonning mikrofonini hamma uchun o'chirishi (🎤) yoki xonadan chiqarishi (✕) mumkin.
+  Chiqarilgan brauzer o'sha xonaga qayta kira olmaydi (akkaunt yo'q: brauzer xotirasi tozalansa kira oladi).
 - `Esc` → "Ekran" bo'limi: sifat (1080p / 720p) va "Ekranni ulashish". Kino uchun brauzer tabini yoki
   butun ekranni tanlab, "ovozni ham ulashish"ni belgilang.
 - 1080p ~3 Mbit/s (simulcast: 720p, 360p qatlamlari), 720p ~1.5 Mbit/s. Trafik: 1080p ~1.4 GB/soat har bir

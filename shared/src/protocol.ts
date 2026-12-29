@@ -3,7 +3,7 @@
  * Faqat "o'chiriladigan" TypeScript sintaksisi (enum yo'q) - Node 24 uni to'g'ridan-to'g'ri ishga tushiradi.
  */
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MAX_PLAYERS = 20;
 /** Holat yuborish chastotasi (Hz) */
 export const STATE_RATE = 15;
@@ -98,16 +98,18 @@ export interface RoomInfo {
   lightsOn: boolean;
   /** true - chiroq tugmasini faqat xona egasi bosa oladi */
   lightsHostOnly: boolean;
-  /** Ekranni ulashishga ruxsati bor player (hozircha doim xona egasi) */
+  /** Ekranni ulashishga ruxsati bor player (odatda xona egasi; u boshqaga berishi mumkin) */
   presenterId: string;
   /** Hozir ekran ulashayotgan player (yo'q bo'lsa null) */
   sharingId: string | null;
+  /** Xona egasi mikrofonini o'chirib qo'ygan playerlar */
+  mutedIds: string[];
 }
 
 // ---------------------------------------------------------------- client -> server
 export type ClientMessage =
-  | { t: 'create'; nickname: string; avatar: AvatarId; map: MapId; v: number }
-  | { t: 'join'; room: string; nickname: string; avatar: AvatarId; v: number }
+  | { t: 'create'; nickname: string; avatar: AvatarId; map: MapId; v: number; key?: string }
+  | { t: 'join'; room: string; nickname: string; avatar: AvatarId; v: number; key?: string }
   | { t: 'state'; s: PlayerState }
   | { t: 'sit'; seat: string }
   | { t: 'stand' }
@@ -118,6 +120,10 @@ export type ClientMessage =
   | { t: 'share'; on: boolean }
   /** Ovoz serveri (LiveKit) uchun yangi token so'rash */
   | { t: 'voiceToken' }
+  /** Faqat xona egasi: ekran ulashish huquqini berish, mikrofonni o'chirish, xonadan chiqarish */
+  | { t: 'presenter'; id: string }
+  | { t: 'mute'; id: string; muted: boolean }
+  | { t: 'kick'; id: string }
   | { t: 'ping'; at: number };
 
 // ---------------------------------------------------------------- server -> client
@@ -132,10 +138,12 @@ export type ServerMessage =
   | { t: 'pose'; id: string; pose: Pose | null; at: number }
   | { t: 'lights'; on: boolean; by: string }
   | { t: 'room'; room: RoomInfo }
+  /** Xona egasi sizni chiqarib yubordi */
+  | { t: 'kicked' }
   | { t: 'pong'; at: number; serverTime: number }
   /** LiveKit manzili va token (identity = player id) */
   | { t: 'voiceToken'; url: string; token: string }
-  | { t: 'error'; code: 'room_not_found' | 'room_full' | 'bad_version' | 'seat_taken' | 'not_allowed' | 'bad_request' | 'voice_unavailable'; message: string };
+  | { t: 'error'; code: 'room_not_found' | 'room_full' | 'banned' | 'bad_version' | 'seat_taken' | 'not_allowed' | 'bad_request' | 'voice_unavailable'; message: string };
 
 /** Xona kodi: 6 ta katta harf/raqam (chalkashtiruvchi belgilarsiz) */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

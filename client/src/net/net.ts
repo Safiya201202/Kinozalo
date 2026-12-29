@@ -14,6 +14,20 @@ let pingTimer: ReturnType<typeof setInterval> | null = null;
 /** Javob kutayotgan ovoz tokeni so'rovlari */
 const voiceWaiters: { resolve: (v: { url: string; token: string }) => void; reject: (e: Error) => void }[] = [];
 
+/** Shu brauzerning doimiy kaliti - chiqarilgan odam o'sha xonaga qayta kirmasligi uchun */
+function clientKey() {
+  try {
+    let key = localStorage.getItem('client.key');
+    if (!key) {
+      key = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      localStorage.setItem('client.key', key);
+    }
+    return key;
+  } catch {
+    return '';
+  }
+}
+
 export function serverNow() {
   return Date.now() + clockOffset;
 }
@@ -86,8 +100,28 @@ function onMessage(msg: ServerMessage) {
           room.toast(`${nameOf(msg.room.sharingId)} ekranini ulashdi · V — to'liq ekran`);
         } else if (!msg.room.sharingId && prevSharing !== room.selfId) room.toast('Ekran ulashish tugadi');
       }
+      const self = room.selfId!;
+      const wasMuted = room.room?.mutedIds.includes(self) ?? false;
+      if (wasMuted !== msg.room.mutedIds.includes(self)) {
+        room.toast(wasMuted ? 'Mikrofoningizga yana ruxsat berildi' : "Xona egasi mikrofoningizni o'chirdi");
+      }
+      const prevPresenter = room.room?.presenterId;
+      if (prevPresenter && prevPresenter !== msg.room.presenterId && prevHost === msg.room.hostId) {
+        room.toast(
+          msg.room.presenterId === self ? 'Endi siz ekran ulasha olasiz (Esc menyusi)' : `Ekran ulashish huquqi: ${nameOf(msg.room.presenterId)}`,
+        );
+      }
       break;
     }
+    case 'kicked':
+      // Holat 'connected'dan chiqishi onclose'dan oldin bo'lishi kerak
+      room.set({ status: 'error', error: 'Xona egasi sizni chiqarib yubordi', room: null, selfId: null, players: {} });
+      useGame.getState().setSeat(null);
+      useGame.getState().setPose(null);
+      useGame.getState().setPhase('menu');
+      document.exitPointerLock?.();
+      disconnect();
+      break;
     case 'pong': {
       const rtt = Date.now() - msg.at;
       clockOffset = msg.serverTime + rtt / 2 - Date.now();
@@ -126,8 +160,8 @@ export function connect(opts: { create: MapId } | { room: string }, nickname: st
     sock.onopen = () => {
       const hello: ClientMessage =
         'create' in opts
-          ? { t: 'create', nickname, avatar, map: opts.create, v: PROTOCOL_VERSION }
-          : { t: 'join', room: opts.room, nickname, avatar, v: PROTOCOL_VERSION };
+          ? { t: 'create', nickname, avatar, map: opts.create, v: PROTOCOL_VERSION, key: clientKey() }
+          : { t: 'join', room: opts.room, nickname, avatar, v: PROTOCOL_VERSION, key: clientKey() };
       sock.send(JSON.stringify(hello));
     };
     sock.onmessage = (e) => {
@@ -221,6 +255,18 @@ export function requestStand() {
 export function requestPose(pose: Pose | null) {
   useGame.getState().setPose(pose);
   if (isOnline()) send({ t: 'pose', pose });
+}
+
+export function setPresenter(id: string) {
+  send({ t: 'presenter', id });
+}
+
+export function setHostMute(id: string, muted: boolean) {
+  send({ t: 'mute', id, muted });
+}
+
+export function kickPlayer(id: string) {
+  send({ t: 'kick', id });
 }
 
 export function setLightsHostOnly(v: boolean) {

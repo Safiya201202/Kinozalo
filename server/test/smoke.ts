@@ -91,10 +91,50 @@ a.send({ t: 'pose', pose: 'wave' });
 const p = await b.wait('pose');
 assert(p.pose === 'wave', 'poza tarqatildi');
 
+// Ruxsatlar
+b.send({ t: 'kick', id: wa.selfId });
+assert(await b.wait('error', (m) => m.message === 'Faqat xona egasi'), 'mehmon hech kimni chiqara olmaydi');
+a.send({ t: 'mute', id: wb.selfId, muted: true });
+await b.wait('room', (m) => m.room.mutedIds.includes(wb.selfId));
+if (wa.voice) {
+  b.inbox.length = 0;
+  b.send({ t: 'voiceToken' });
+  const t = await b.wait('voiceToken');
+  const cl = JSON.parse(Buffer.from(t.token.split('.')[1], 'base64url').toString());
+  assert(cl.video.canPublish === false, "mikrofoni o'chirilgan mehmon hech narsa yubora olmaydi (token)");
+}
+a.send({ t: 'mute', id: wb.selfId, muted: false });
+await b.wait('room', (m) => m.room.presenterId === wa.selfId && m.room.mutedIds.length === 0);
+a.send({ t: 'presenter', id: wb.selfId });
+await b.wait('room', (m) => m.room.presenterId === wb.selfId && m.room.sharingId === null);
+b.send({ t: 'share', on: true });
+assert(await a.wait('room', (m) => m.room.sharingId === wb.selfId), 'huquq berilgan mehmon ekran ulashadi');
+
+const c = client('C');
+await c.open;
+c.send({ t: 'join', room: wa.room.id, nickname: 'Gani', avatar: 'Male_Adult_04', v: PROTOCOL_VERSION, key: 'kalit-c' });
+const wc = await c.wait('welcome');
+a.send({ t: 'presenter', id: wc.selfId });
+await b.wait('room', (m) => m.room.presenterId === wc.selfId);
+b.inbox.length = 0;
+a.send({ t: 'kick', id: wc.selfId });
+await c.wait('kicked');
+assert(await b.wait('left', (m) => m.id === wc.selfId), 'egasi mehmonni chiqardi');
+const c2 = client('C2');
+await c2.open;
+c2.send({ t: 'join', room: wa.room.id, nickname: 'Gani', avatar: 'Male_Adult_04', v: PROTOCOL_VERSION, key: 'kalit-c' });
+assert(await c2.wait('error', (m) => m.code === 'banned'), 'chiqarilgan odam qayta kira olmaydi');
+assert(await b.wait('room', (m) => m.room.presenterId === wa.selfId), 'ulashuvchi chiqarilsa huquq egaga qaytadi');
+a.send({ t: 'presenter', id: wb.selfId });
+await b.wait('room', (m) => m.room.presenterId === wb.selfId);
+b.send({ t: 'share', on: true });
+await b.wait('room', (m) => m.room.sharingId === wb.selfId);
+
+b.inbox.length = 0;
 a.ws.close();
 const room = await b.wait('room', (m) => m.room.hostId === wb.selfId);
 assert(room, 'ega chiqib ketganda B yangi ega');
-assert(room.room.presenterId === wb.selfId && room.room.sharingId === null, 'ulashuvchi chiqdi: ulashish tugadi, B presenter');
+assert(room.room.presenterId === wb.selfId && room.room.sharingId === wb.selfId, 'huquq B da qoldi, uning ulashishi davom etadi');
 const seatFree = await b.wait('seat', (m) => m.seat === null);
 assert(seatFree, 'chiqib ketganda o\'rindiq bo\'shadi');
 

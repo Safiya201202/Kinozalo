@@ -14,7 +14,7 @@ import {
   cleanNickname, isValidRoomCode, isMapId,
   type ClientMessage, type ServerMessage, type PlayerInfo, type PlayerState, type RoomInfo, type AvatarId, type Pose, type MapId,
 } from '../../shared/src/protocol.ts';
-import { setSharePermission, voiceEnabled, voiceToken, voiceUrl } from './voice.ts';
+import { removeFromVoice, setVoiceRights, voiceEnabled, voiceToken, voiceUrl } from './voice.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = Number(process.env.PORT ?? 2567);
@@ -41,6 +41,8 @@ interface Client {
   room: Room;
   alive: boolean;
   dirty: boolean;
+  /** Brauzer kaliti (chiqarilgan odam qayta kirmasligi uchun) */
+  key: string;
 }
 
 interface Room {
@@ -50,6 +52,8 @@ interface Room {
   clients: Map<string, Client>;
   /** o'rindiq -> player id */
   seats: Map<string, string>;
+  /** Chiqarib yuborilganlarning brauzer kalitlari */
+  banned: Set<string>;
   lastActive: number;
 }
 
@@ -97,6 +101,24 @@ function sanitizeState(s: unknown): PlayerState | null {
   };
 }
 
+function rightsOf(room: Room, id: string) {
+  return { share: room.info.presenterId === id, muted: room.info.mutedIds.includes(id) };
+}
+
+function syncVoiceRights(room: Room, id: string) {
+  void setVoiceRights(room.voiceRoom, id, rightsOf(room, id));
+}
+
+/** Ekran ulashish huquqini boshqa playerga o'tkazish. */
+function setPresenter(room: Room, id: string) {
+  const prev = room.info.presenterId;
+  if (prev === id) return;
+  room.info.presenterId = id;
+  room.info.sharingId = null;
+  if (room.clients.has(prev)) syncVoiceRights(room, prev);
+  syncVoiceRights(room, id);
+}
+
 function leaveSeat(room: Room, c: Client) {
   if (!c.info.seat) return;
   if (room.seats.get(c.info.seat) === c.info.id) room.seats.delete(c.info.seat);
@@ -116,16 +138,25 @@ function removeClient(c: Client) {
     return;
   }
   let changed = false;
+  if (room.info.mutedIds.includes(c.info.id)) {
+    room.info.mutedIds = room.info.mutedIds.filter((id) => id !== c.info.id);
+    changed = true;
+  }
   if (room.info.sharingId === c.info.id) {
     room.info.sharingId = null;
     changed = true;
   }
   if (room.info.hostId === c.info.id) {
-    // Eng uzoq vaqt turgan player yangi xona egasi (va ekran ulashuvchi) bo'ladi
+    // Eng uzoq vaqt turgan player yangi xona egasi bo'ladi
     const next = [...room.clients.values()].sort((a, b) => a.info.joinedAt - b.info.joinedAt)[0];
     room.info.hostId = next.info.id;
-    room.info.presenterId = next.info.id;
-    void setSharePermission(room.voiceRoom, next.info.id, true);
+    room.info.mutedIds = room.info.mutedIds.filter((id) => id !== next.info.id);
+    syncVoiceRights(room, next.info.id);
+    changed = true;
+  }
+  // Ulashuvchi chiqib ketsa huquq xona egasiga qaytadi
+  if (room.info.presenterId === c.info.id) {
+    setPresenter(room, room.info.hostId);
     changed = true;
   }
   if (changed) broadcast(room, { t: 'room', room: room.info });
@@ -149,9 +180,9 @@ function handleHello(ws: WebSocket, msg: ClientMessage): Client | null {
   if (msg.t === 'create') {
     const id = newRoomCode();
     room = {
-      info: { id, mapId: isMapId(msg.map) ? msg.map : 'hall', hostId: '', lightsOn: true, lightsHostOnly: false, presenterId: '', sharingId: null },
+      info: { id, mapId: isMapId(msg.map) ? msg.map : 'hall', hostId: '', lightsOn: true, lightsHostOnly: false, presenterId: '', sharingId: null, mutedIds: [] },
       voiceRoom: `kino-${id}-${randomBytes(3).toString('hex')}`,
-      clients: new Map(), seats: new Map(), lastActive: Date.now(),
+      clients: new Map(), seats: new Map(), banned: new Set(), lastActive: Date.now(),
     };
     rooms.set(id, room);
     log(`xona yaratildi ${id} (${room.info.mapId})`);
@@ -160,6 +191,10 @@ function handleHello(ws: WebSocket, msg: ClientMessage): Client | null {
     room = isValidRoomCode(code) ? rooms.get(code) : undefined;
     if (!room) {
       send(ws, { t: 'error', code: 'room_not_found', message: 'Bunday xona topilmadi' });
+      return null;
+    }
+    if (room.banned.has(String(msg.key ?? ''))) {
+      send(ws, { t: 'error', code: 'banned', message: 'Siz bu xonadan chiqarilgansiz' });
       return null;
     }
     if (room.clients.size >= MAX_PLAYERS) {
@@ -177,7 +212,7 @@ function handleHello(ws: WebSocket, msg: ClientMessage): Client | null {
     joinedAt: Date.now(),
     state: spawnState(room.info.mapId),
   };
-  const client: Client = { ws, info, room, alive: true, dirty: true };
+  const client: Client = { ws, info, room, alive: true, dirty: true, key: String(msg.key ?? '').slice(0, 64) };
   if (!room.info.hostId) room.info.hostId = room.info.presenterId = info.id;
   room.clients.set(info.id, client);
   send(ws, {
@@ -191,6 +226,8 @@ function handleHello(ws: WebSocket, msg: ClientMessage): Client | null {
 
 function handle(c: Client, msg: ClientMessage) {
   const room = c.room;
+  // Chiqarib yuborilgan ulanishdan kechikib kelgan xabarlar e'tiborsiz qoldiriladi
+  if (!room.clients.has(c.info.id)) return;
   room.lastActive = Date.now();
   switch (msg.t) {
     case 'state': {
@@ -239,7 +276,7 @@ function handle(c: Client, msg: ClientMessage) {
     }
     case 'share': {
       if (room.info.presenterId !== c.info.id) {
-        return send(c.ws, { t: 'error', code: 'not_allowed', message: 'Ekranni faqat xona egasi ulasha oladi' });
+        return send(c.ws, { t: 'error', code: 'not_allowed', message: "Sizda ekran ulashish huquqi yo'q" });
       }
       const next = msg.on ? c.info.id : room.info.sharingId === c.info.id ? null : room.info.sharingId;
       if (next !== room.info.sharingId) {
@@ -252,9 +289,37 @@ function handle(c: Client, msg: ClientMessage) {
       if (!voiceEnabled) return send(c.ws, { t: 'error', code: 'voice_unavailable', message: "Ovoz serveri sozlanmagan" });
       send(c.ws, {
         t: 'voiceToken', url: voiceUrl,
-        token: voiceToken(room.voiceRoom, c.info.id, c.info.nickname, room.info.presenterId === c.info.id),
+        token: voiceToken(room.voiceRoom, c.info.id, c.info.nickname, rightsOf(room, c.info.id)),
       });
       break;
+    case 'presenter':
+    case 'mute':
+    case 'kick': {
+      if (room.info.hostId !== c.info.id) return send(c.ws, { t: 'error', code: 'not_allowed', message: 'Faqat xona egasi' });
+      const target = room.clients.get(String(msg.id));
+      if (!target) return;
+      const id = target.info.id;
+      if (msg.t === 'presenter') {
+        setPresenter(room, id);
+        broadcast(room, { t: 'room', room: room.info });
+        break;
+      }
+      if (target === c) return send(c.ws, { t: 'error', code: 'bad_request', message: "Bu amalni o'zingizga qo'llab bo'lmaydi" });
+      if (msg.t === 'mute') {
+        const others = room.info.mutedIds.filter((x) => x !== id);
+        room.info.mutedIds = msg.muted ? [...others, id] : others;
+        syncVoiceRights(room, id);
+        broadcast(room, { t: 'room', room: room.info });
+        break;
+      }
+      if (target.key) room.banned.add(target.key);
+      send(target.ws, { t: 'kicked' });
+      removeClient(target);
+      target.ws.close(4001);
+      void removeFromVoice(room.voiceRoom, id);
+      log(`${target.info.nickname} chiqarildi <- ${room.info.id}`);
+      break;
+    }
     case 'ping':
       send(c.ws, { t: 'pong', at: msg.at, serverTime: Date.now() });
       break;

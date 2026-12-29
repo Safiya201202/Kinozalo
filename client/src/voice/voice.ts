@@ -124,7 +124,13 @@ function rms(a: AnalyserNode, buf: Float32Array<ArrayBuffer>) {
   return Math.sqrt(s / buf.length);
 }
 
+/** Xona egasi shu playerning mikrofonini o'chirganmi */
+function hostMuted(id: string | null) {
+  return !!id && !!useRoom.getState().room?.mutedIds.includes(id);
+}
+
 function volumeFor(id: string) {
+  if (hostMuted(id)) return 0;
   const nick = useRoom.getState().players[id]?.nickname;
   return nick ? (store().volumes[nick] ?? 1) : 1;
 }
@@ -211,7 +217,7 @@ async function publishMic() {
     stopMic();
     await ensureMic();
   }
-  if (!room || !mic) return;
+  if (!room || !mic || hostMuted(useRoom.getState().selfId)) return;
   if (room.localParticipant.getTrackPublication(Track.Source.Microphone)) return;
   try {
     await room.localParticipant.publishTrack(mic, { source: Track.Source.Microphone, dtx: true, red: true });
@@ -401,6 +407,10 @@ function bindRoom(r: Room) {
     removePeer(p.identity);
     store().setPeer(p.identity, null);
   });
+  // Xona egasi ruxsatni qaytarganda mikrofonni yana yuborish
+  r.on(RoomEvent.ParticipantPermissionsChanged, (_prev, p: Participant) => {
+    if (!remote(p) && p.permissions?.canPublish) void publishMic();
+  });
   r.on(RoomEvent.Reconnecting, () => store().set({ status: 'reconnecting' }));
   r.on(RoomEvent.Reconnected, () => store().set({ status: 'connected' }));
   r.on(RoomEvent.Disconnected, () => {
@@ -450,6 +460,7 @@ function sync() {
     if (!store().micOn || store().micError) store().set({ micOn: true, micError: null });
     return;
   }
+  for (const [id, p] of peers) p.gain.gain.value = volumeFor(id);
   // Ruxsat berilmagan bo'lsa qayta-qayta so'ramaymiz - foydalanuvchi M bosganda so'raladi
   if (!store().micError) void ensureMic();
   const others = Object.keys(s.players).some((id) => id !== s.selfId);

@@ -7,7 +7,7 @@ import { useGame, type Quality } from '../state/store';
 import { input } from '../player/input';
 import { POSE_MENU } from '../player/poses';
 import { useRoom } from '../net/roomStore';
-import { connect, disconnect, setLightsHostOnly } from '../net/net';
+import { connect, disconnect, setLightsHostOnly, setPresenter, setHostMute, kickPlayer } from '../net/net';
 import { useVoice } from '../voice/voiceStore';
 import { micLevel, setInputDevice, setMicOn, toggleMic } from '../voice/voice';
 import { useScreen, type ShareQuality } from '../screen/screenStore';
@@ -202,6 +202,8 @@ function RoomPanel() {
   const selfId = useRoom((s) => s.selfId);
   const players = useRoom((s) => s.players);
   const [copied, setCopied] = useState(false);
+  /** Chiqarish tugmasi bir marta bosilgan player (tasodifiy bosishdan himoya) */
+  const [kickId, setKickId] = useState<string | null>(null);
   if (!room) return null;
   const isHost = room.hostId === selfId;
   const link = `${location.origin}/?room=${room.id}`;
@@ -238,7 +240,37 @@ function RoomPanel() {
               {p.id === selfId && <em> (siz)</em>}
             </span>
             {p.id === room.hostId && <span className="badge">egasi</span>}
+            {p.id === room.presenterId && p.id !== room.hostId && <span className="badge">ekran</span>}
+            {room.mutedIds.includes(p.id) && <span className="seat">mikrofonsiz</span>}
             {p.seat && <span className="seat">{p.seat}</span>}
+            {isHost && p.id !== room.presenterId && (
+              <button className="icon-btn" title="Ekran ulashish huquqini berish" onClick={() => setPresenter(p.id)}>
+                🖥
+              </button>
+            )}
+            {isHost && p.id !== selfId && (
+              <>
+                <button
+                  className={`icon-btn ${room.mutedIds.includes(p.id) ? 'danger' : ''}`}
+                  title={room.mutedIds.includes(p.id) ? 'Mikrofonga ruxsat berish' : "Mikrofonini hamma uchun o'chirish"}
+                  onClick={() => setHostMute(p.id, !room.mutedIds.includes(p.id))}
+                >
+                  {room.mutedIds.includes(p.id) ? '🔇' : '🎤'}
+                </button>
+                <button
+                  className={`icon-btn ${kickId === p.id ? 'danger' : ''}`}
+                  title="Xonadan chiqarish"
+                  onClick={() => {
+                    if (kickId !== p.id) return setKickId(p.id);
+                    kickPlayer(p.id);
+                    setKickId(null);
+                  }}
+                  onBlur={() => setKickId(null)}
+                >
+                  {kickId === p.id ? 'Chiqarilsinmi?' : '✕'}
+                </button>
+              </>
+            )}
           </div>
         ))}
       </div>
@@ -268,6 +300,7 @@ function MicHud() {
   const micOn = useVoice((s) => s.micOn);
   const micError = useVoice((s) => s.micError);
   const status = useVoice((s) => s.status);
+  const blocked = useRoom((s) => !!s.selfId && !!s.room?.mutedIds.includes(s.selfId));
   const speaking = useVoice((s) => s.selfSpeaking);
   const meter = useRef<HTMLElement>(null);
 
@@ -282,7 +315,9 @@ function MicHud() {
   }, []);
 
   if (!voiceOn) return null;
-  const note = micError
+  const note = blocked
+    ? "Xona egasi mikrofoningizni o'chirgan"
+    : micError
     ? `${micError} · M — qayta urinish`
     : status === 'connecting'
       ? 'Ovozga ulanmoqda…'
@@ -293,11 +328,11 @@ function MicHud() {
           : !micOn
             ? "Mikrofon o'chiq"
             : null;
-  const cls = micError ? 'error' : !micOn ? 'off' : speaking ? 'speaking' : '';
+  const cls = micError ? 'error' : blocked || !micOn ? 'off' : speaking ? 'speaking' : '';
   return (
     <div className={`mic-hud ${cls}`}>
-      <MicIcon off={!micOn || !!micError} />
-      {micOn && !micError && (
+      <MicIcon off={blocked || !micOn || !!micError} />
+      {!blocked && micOn && !micError && (
         <span className="mic-meter">
           <i ref={meter} />
         </span>
@@ -325,17 +360,19 @@ function VolumeSlider({ value, onChange, label }: { value: number; onChange: (v:
 /** Pauza menyusidagi ovoz sozlamalari. */
 function VoicePanel() {
   const voiceOn = useRoom((s) => s.voice && s.status === 'connected');
+  const map = useActiveMap();
   const selfId = useRoom((s) => s.selfId);
   const players = useRoom((s) => s.players);
   const v = useVoice();
+  const blocked = useRoom((s) => !!s.selfId && !!s.room?.mutedIds.includes(s.selfId));
   if (!voiceOn) return null;
   const others = Object.values(players).filter((p) => p.id !== selfId);
-  const live = v.micOn && !v.micError;
+  const live = !blocked && v.micOn && !v.micError;
   return (
     <div className="room-panel voice-panel">
       <div className="voice-row">
         <span className="voice-title">Ovoz</span>
-        <button className={`secondary small ${live ? '' : 'danger'}`} onClick={() => void setMicOn(!v.micOn)}>
+        <button className={`secondary small ${live ? '' : 'danger'}`} disabled={blocked} onClick={() => void setMicOn(!v.micOn)}>
           <MicIcon off={!live} /> {live ? 'Mikrofon yoqiq' : "Mikrofon o'chiq"}
         </button>
       </div>
@@ -365,7 +402,7 @@ function VoicePanel() {
             const peer = v.peers[p.id];
             return (
               <div key={p.id} className="player-row">
-                <img src={`/avatars/${p.avatar}/thumb.jpg`} alt="" />
+                <img src={`/avatars/${avatarForMap(p.avatar, map)}/thumb.jpg`} alt="" />
                 <span className={`name ${peer?.speaking ? 'speaking' : ''}`}>{p.nickname}</span>
                 {!peer && <span className="seat">ovozsiz</span>}
                 <VolumeSlider value={vol} onChange={(x) => v.setVolume(p.nickname, x)} label={`${p.nickname} ovozi`} />
@@ -460,7 +497,7 @@ function ScreenPanel() {
         )
       ) : (
         <div className="voice-row">
-          {sharer ? `${sharer} ekranini ulashmoqda` : 'Ekranni xona egasi ulashadi'}
+          {sharer ? `${sharer} ekranini ulashmoqda` : `Ekranni ${players[room.presenterId]?.nickname ?? 'xona egasi'} ulasha oladi`}
         </div>
       )}
       {sharer && (
