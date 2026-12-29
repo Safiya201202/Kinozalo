@@ -11,9 +11,9 @@ export function Interaction() {
   const center = useMemo(() => new THREE.Vector2(0, 0), []);
 
   useFrame(({ camera }) => {
-    const { phase, setPrompt, seat, wheelOpen } = useGame.getState();
+    const { phase, setPrompt, seat, wheelOpen, dialog } = useGame.getState();
     // O'tirganda E - turish (Player boshqaradi), menyuda - hech narsa
-    if (phase !== 'playing' || seat || wheelOpen) {
+    if (phase !== 'playing' || seat || wheelOpen || dialog) {
       setPrompt(null);
       input.pressed.clear();
       input.released.clear();

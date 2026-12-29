@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-export type ShareQuality = '1080p' | '720p';
+export type ShareQuality = '1080p60' | '1080p' | '720p';
+export const QUALITIES: ShareQuality[] = ['1080p60', '1080p', '720p'];
 /** idle - ulashilmayapti, starting - ekran tanlanmoqda/yuborilmoqda, live - efirda */
 export type ShareState = 'idle' | 'starting' | 'live';
 
@@ -41,7 +42,7 @@ function save(key: string, value: unknown) {
 export const useScreen = create<ScreenState>((set) => ({
   video: null,
   share: 'idle',
-  quality: load<ShareQuality>('screen.quality', '1080p') === '720p' ? '720p' : '1080p',
+  quality: QUALITIES.find((q) => q === load('screen.quality', '1080p')) ?? '1080p',
   movieVolume: load('screen.volume', 1),
   fullscreen: false,
 

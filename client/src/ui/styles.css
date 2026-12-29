@@ -288,3 +288,38 @@ button { font-family: inherit; cursor: pointer; }
 .gfx-failed strong { font-size: 17px; }
 .gfx-failed span { max-width: 460px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
 .gfx-failed button { pointer-events: auto; }
+
+/* --- Gazak bari va suhbat --- */
+.fade { position: fixed; inset: 0; z-index: 6; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.22s; }
+.fade.on { opacity: 1; }
+.dialog {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; width: min(440px, 92vw);
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 14px; border-radius: 12px; pointer-events: auto;
+  background: rgba(14, 12, 12, 0.88); border: 1px solid rgba(200, 160, 90, 0.5);
+}
+.dialog strong, .dialog p { width: 100%; margin: 0; }
+.dialog p { font-size: 13.5px; line-height: 1.45; }
+.dialog button {
+  padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.07);
+  color: var(--text); font: inherit; font-size: 12.5px;
+}
+
+/* --- Telefon --- */
+.touch { position: fixed; inset: 0; z-index: 2; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.touch-move, .touch-look { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
+.touch-move { left: 0; width: 40%; }
+.touch-look { right: 0; width: 60%; }
+.stick { position: absolute; width: 112px; height: 112px; margin: -56px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.3); }
+.stick i { position: absolute; left: 32px; top: 32px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, 0.4); }
+.touch-buttons {
+  position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom));
+  display: flex; align-items: flex-end; gap: 10px;
+}
+.touch-btn {
+  pointer-events: auto; touch-action: manipulation; width: 50px; height: 50px; border-radius: 50%; font-size: 20px; color: #fff;
+  background: rgba(10, 10, 14, 0.55); border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.touch-btn.big { width: 68px; height: 68px; font-weight: 700; }
+.touch-btn.menu { position: absolute; left: calc(12px + env(safe-area-inset-left)); top: calc(48px + env(safe-area-inset-top)); }
+.touch-btn.close { position: absolute; right: 14px; top: 14px; }
+@media (pointer: coarse) { .dialog { bottom: 90px; max-height: 60vh; overflow: auto; } }

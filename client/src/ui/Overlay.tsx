@@ -4,19 +4,27 @@ import { AVATARS, MAPS, avatarForMap, isValidRoomCode, MAX_PLAYERS } from '@shar
 import { useActiveMap } from '../scene/mapContext';
 import { useAmbient } from '../audio/ambient';
 import { useGame, type Quality } from '../state/store';
-import { input } from '../player/input';
+import { input, isTouch } from '../player/input';
+import { TouchControls } from './Touch';
+import { SellerDialog } from './SnackUi';
 import { POSE_MENU } from '../player/poses';
 import { useRoom } from '../net/roomStore';
 import { connect, disconnect, setLightsHostOnly, setPresenter, setHostMute, kickPlayer } from '../net/net';
 import { useVoice } from '../voice/voiceStore';
 import { micLevel, setInputDevice, setMicOn, toggleMic } from '../voice/voice';
-import { useScreen, type ShareQuality } from '../screen/screenStore';
+import { useScreen, QUALITIES } from '../screen/screenStore';
 import { startShare, stopShare } from '../screen/screenShare';
 
 const QUALITY_LABEL: Record<Quality, string> = { low: 'Past', medium: "O'rta", high: 'Yuqori' };
 
 /** Pointer lock so'raydi; brauzer rad etsa, "bosib turib qarash" rejimiga o'tadi. */
 function lockPointer() {
+  // Telefonda pointer lock yo'q - boshqaruv sensor orqali
+  if (isTouch) {
+    input.dragLook = true;
+    useGame.getState().setPhase('playing');
+    return;
+  }
   const canvas = document.querySelector('canvas');
   const fallback = () => {
     if (document.pointerLockElement) return;
@@ -466,13 +474,15 @@ function ScreenPanel() {
       </div>
       {!voice ? (
         <div className="voice-row">Ekran ulashish uchun ovoz serveri kerak</div>
+      ) : presenter && !navigator.mediaDevices?.getDisplayMedia ? (
+        <div className="voice-row">Telefon brauzeri ekran ulasha olmaydi - kompyuterdan ulashing</div>
       ) : presenter ? (
         share === 'idle' ? (
           <>
             <div className="voice-row">
               <span>Sifat</span>
               <div className="segmented">
-                {(['1080p', '720p'] as ShareQuality[]).map((q) => (
+                {QUALITIES.map((q) => (
                   <button key={q} className={q === quality ? 'active' : ''} onClick={() => setQuality(q)}>
                     {q}
                   </button>
@@ -484,7 +494,7 @@ function ScreenPanel() {
             </button>
             <div className="voice-hint">
               Kino uchun brauzer tabini yoki butun ekranni tanlang va "ovozni ham ulashish"ni belgilang.
-              {quality === '1080p' ? ' 1080p ~1.4 GB/soat har bir tomoshabinga.' : ' 720p ~0.7 GB/soat har bir tomoshabinga.'}
+              {` Har bir tomoshabinga ~${{ '1080p60': '3.6', '1080p': '2.3', '720p': '1.1' }[quality]} GB/soat.`}
             </div>
           </>
         ) : (
@@ -553,6 +563,9 @@ function FullscreenVideo() {
   return (
     <div className="fs-video">
       <video ref={ref} muted playsInline autoPlay />
+      {isTouch && (
+        <button className="touch-btn close" onClick={() => toggleFullscreen(false)}>✕</button>
+      )}
       <div className="fs-hint">
         <kbd>V</kbd> zalga qaytish
         {voiceOn && (
@@ -592,6 +605,11 @@ function PoseWheel() {
   );
 }
 
+function Fade() {
+  const fade = useGame((s) => s.fade);
+  return <div className={`fade ${fade ? 'on' : ''}`} />;
+}
+
 function Toasts() {
   const toasts = useRoom((s) => s.toasts);
   return (
@@ -614,6 +632,7 @@ function Hud() {
   const count = useRoom((s) => Object.keys(s.players).length);
   const share = useScreen((s) => s.share);
   const hasVideo = useScreen((s) => !!s.video);
+  const snack = useGame((s) => s.snack);
   const hint = seat
     ? `${seat}-o'rindiq · E — turish`
     : pose
@@ -635,6 +654,7 @@ function Hud() {
       {share === 'live' && <div className="hud-live">Ekraningiz efirda</div>}
       <div className="hud-bottom">
         {hint && <div className="hint">{hint}</div>}
+        {snack && !isTouch && <div className="hint">G — tatib ko'rish ({snack.left})</div>}
         {flashlight && <div className="hint">🔦 Fonar yoniq · F</div>}
         {hasVideo && !seat && !pose && (
           <div className="hint">
@@ -695,6 +715,9 @@ export function Overlay() {
       <Loading />
       {!inLobby && fullscreen && <FullscreenVideo />}
       {!inLobby && !fullscreen && phase === 'playing' && <Hud />}
+      {!inLobby && !fullscreen && phase === 'playing' && isTouch && <TouchControls onFullscreen={() => toggleFullscreen(true)} />}
+      {!inLobby && !fullscreen && phase === 'playing' && <SellerDialog />}
+      <Fade />
       {inLobby && <Lobby />}
       {!inLobby && !fullscreen && phase === 'paused' && (
         <div className="screen-overlay dim">

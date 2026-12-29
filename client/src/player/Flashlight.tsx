@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useGame } from '../state/store';
@@ -7,10 +7,10 @@ import { remoteView } from '../avatar/remoteView';
 import { useMap } from '../scene/mapContext';
 
 const COLOR = new THREE.Color(1.0, 0.95, 0.86); // iliq LED
-const ANGLE = 0.4;
+const ANGLE = 0.46;
 /** Fonar kuchi va yetish masofasi: zalda yumshoq, ochiq tungi o'rmonda kuchli (uzoqqa yetadi) */
 const BEAM = {
-  hall: { intensity: 14, range: 30, remoteRange: 25 },
+  hall: { intensity: 34, range: 30, remoteRange: 25 },
   forest: { intensity: 100, range: 65, remoteRange: 55 },
 };
 const REMOTE_SLOTS = 3;
@@ -108,7 +108,7 @@ export function Flashlights() {
 
   const rig = useMemo(() => {
     const shadows = quality !== 'low';
-    const local = new THREE.SpotLight(COLOR, 0, beamCfg.range, ANGLE, 0.35, 2);
+    const local = new THREE.SpotLight(COLOR, 0, beamCfg.range, ANGLE, 0.6, 2);
     local.position.set(0, -50, 0);
     local.target.position.set(0, -51, 0); // nol yo'nalish (NaN) bo'lmasligi uchun
     local.castShadow = shadows;
@@ -129,15 +129,38 @@ export function Flashlights() {
       const beam = createBeam();
       return { light: l, beam };
     });
-    return { local, remote };
+    // O'z fonarimizning havodagi nuri va unda suzayotgan chang zarralari
+    const own = createBeam();
+    const N = 130;
+    const dustPos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const z = 0.6 + Math.random() * 5;
+      const r = Math.sqrt(Math.random()) * Math.tan(ANGLE * 0.75) * z;
+      const a = Math.random() * Math.PI * 2;
+      dustPos.set([Math.cos(a) * r, Math.sin(a) * r, z], i * 3);
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dust = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({ color: COLOR, size: 0.008, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    dust.frustumCulled = false;
+    return { local, remote, own, dust };
   }, [quality, beamCfg]);
+  /** Yoqilgan paytdan beri o'tgan vaqt (yoqilishdagi miltillash uchun) */
+  const onFor = useRef(0);
 
   useEffect(() => {
-    const { local, remote } = rig;
-    scene.add(local, local.target);
+    const { local, remote, own, dust } = rig;
+    scene.add(local, local.target, own.mesh, dust);
     for (const r of remote) scene.add(r.light, r.light.target, r.beam.mesh);
     return () => {
-      scene.remove(local, local.target);
+      scene.remove(local, local.target, own.mesh, dust);
+      own.mat.dispose();
+      own.mesh.geometry.dispose();
+      dust.geometry.dispose();
+      dust.material.dispose();
       for (const r of remote) scene.remove(r.light, r.light.target, r.beam.mesh);
       local.dispose();
       for (const r of remote) {
@@ -166,7 +189,21 @@ export function Flashlights() {
     tmp.aim.copy(camera.position).addScaledVector(tmp.dir, 8).add(tmp.sway);
     local.target.position.lerp(tmp.aim, 1 - Math.exp(-14 * dt));
     local.target.updateMatrixWorld();
+    onFor.current = flashlight ? onFor.current + dt : 0;
+    // Yoqilganda qisqa miltillash
+    const flicker = onFor.current > 0.05 && onFor.current < 0.11 ? 0.25 : 1;
     local.intensity = THREE.MathUtils.damp(local.intensity, flashlight ? INTENSITY : 0, 30, dt);
+    if (flashlight) local.intensity = Math.min(local.intensity, INTENSITY * flicker);
+    const power = local.intensity / INTENSITY;
+    const { own, dust } = rig;
+    own.mesh.visible = dust.visible = power > 0.01;
+    own.mesh.position.copy(local.position);
+    own.mesh.lookAt(local.target.position);
+    own.mat.uniforms.uStrength.value = power * (0.02 + 0.07 * (1 - lightingState.house));
+    dust.position.copy(local.position);
+    dust.lookAt(local.target.position);
+    dust.rotateZ(t * 0.04);
+    dust.material.opacity = power * 0.28;
     // O'chiq fonar soyasi hisoblanmaydi; yuklanish paytida esa soya shaderlari tayyorlanadi.
     // Soya xaritasi hali yaratilmagan bo'lsa (sahna keshdan tez yuklandi, sifat o'zgardi) albatta bir marta
     // chiziladi: aks holda shaderdagi soya sampler'i bo'sh qoladi, WebGL har bir chizishni rad etadi - sahna qora.

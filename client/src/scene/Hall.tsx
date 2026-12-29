@@ -1,3 +1,5 @@
+import { BAR_MAX_X } from './snackbar/places';
+import { BAR_LIGHT } from './snackbar/SnackBar';
 import { createContext, use, useContext, useMemo, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useGLTF, useTexture } from '@react-three/drei';
@@ -109,7 +111,13 @@ export function Hall({ children }: { children?: ReactNode }) {
       id: 'hall',
       seats: layout.seats,
       spawn: layout.spawn,
-      lookupLight: (x, z, out) => base.probes.lookup(x, z, out),
+      lookupLight: (x, z, out) => {
+        if (x >= BAR_MAX_X) return base.probes.lookup(x, z, out);
+        out.house.setRGB(0, 0, 0);
+        out.screen.setRGB(0, 0, 0);
+        out.base.copy(BAR_LIGHT);
+        return out;
+      },
     }),
     [layout, base],
   );

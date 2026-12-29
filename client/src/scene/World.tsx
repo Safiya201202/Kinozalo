@@ -8,6 +8,8 @@ import { ToneMappingMode } from 'postprocessing';
 import { useGame } from '../state/store';
 import { Hall } from './Hall';
 import { Seats } from './Seats';
+import { SnackBar } from './snackbar/SnackBar';
+import { HeldSnack } from './snackbar/HeldSnack';
 import { Screen } from './Screen';
 import { LightSwitch } from './LightSwitch';
 import { ProjectorBeam } from './ProjectorBeam';
@@ -158,6 +160,8 @@ function HallMap() {
         <Screen />
         <LightSwitch />
         <ProjectorBeam />
+        <SnackBar />
+        <HeldSnack />
         <LightingController />
         <Actors />
       </Hall>

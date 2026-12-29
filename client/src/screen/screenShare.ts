@@ -8,7 +8,7 @@
  */
 import {
   Track, VideoPreset, AudioPresets, VideoQuality, createLocalScreenTracks, LocalAudioTrack, LocalVideoTrack,
-  type LocalTrack, type Room, type RemoteTrack, type RemoteTrackPublication, type RemoteParticipant,
+  type LocalTrack, type Room, type RemoteTrack, type RemoteTrackPublication, type RemoteParticipant, type RemoteVideoTrack,
 } from 'livekit-client';
 import { audioContext } from '../audio/context';
 import { useRoom } from '../net/roomStore';
@@ -17,11 +17,15 @@ import { useGame } from '../state/store';
 import { currentRoom, requireRoom, setRoomHooks, whenRoomReady } from '../voice/voice';
 import { useScreen, type ShareQuality } from './screenStore';
 
-const ENCODING: Record<ShareQuality, { w: number; h: number; bitrate: number; layers: VideoPreset[] }> = {
+const LOW = () => new VideoPreset(640, 360, 500_000, 30);
+const ENCODING: Record<ShareQuality, { w: number; h: number; fps: number; bitrate: number; layers: VideoPreset[] }> = {
   // Simulcast: sekin internetdagi tomoshabin avtomatik pastki qatlamni oladi
-  '1080p': { w: 1920, h: 1080, bitrate: 3_000_000, layers: [new VideoPreset(1280, 720, 1_200_000, 30), new VideoPreset(640, 360, 400_000, 24)] },
-  '720p': { w: 1280, h: 720, bitrate: 1_500_000, layers: [new VideoPreset(640, 360, 400_000, 24)] },
+  '1080p60': { w: 1920, h: 1080, fps: 60, bitrate: 8_000_000, layers: [LOW(), new VideoPreset(1280, 720, 2_500_000, 60)] },
+  '1080p': { w: 1920, h: 1080, fps: 30, bitrate: 5_000_000, layers: [LOW(), new VideoPreset(1280, 720, 1_800_000, 30)] },
+  '720p': { w: 1280, h: 720, fps: 30, bitrate: 2_500_000, layers: [LOW()] },
 };
+/** Tomoshabin buferi (s): internet tebransa ham kadrlar tekis chiqadi */
+const PLAYOUT_DELAY = 0.35;
 
 const store = () => useScreen.getState();
 
@@ -46,10 +50,12 @@ async function publishLocal(r: Room) {
     await lp.publishTrack(local.video, {
       source: Track.Source.ScreenShare,
       simulcast: true,
-      screenShareEncoding: { maxBitrate: q.bitrate, maxFramerate: 30 },
+      screenShareEncoding: { maxBitrate: q.bitrate, maxFramerate: q.fps },
+      // H.264 ko'pchilik qurilmada videokartada kodlanadi - protsessor band bo'lmaydi
+      videoCodec: 'h264',
       screenShareSimulcastLayers: q.layers,
-      // Kino: sifat pasaysa ham kadrlar silliq qolsin
-      degradationPreference: 'maintain-framerate',
+      // 60 fps: avval kadrlar; 30 fps: sifat va kadrlar o'rtasida muvozanat
+      degradationPreference: q.fps === 60 ? 'maintain-framerate' : 'balanced',
     });
   }
   if (local.audio && !lp.getTrackPublication(Track.Source.ScreenShareAudio)) {
@@ -98,7 +104,7 @@ export async function startShare() {
   try {
     tracks = await createLocalScreenTracks({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 },
-      resolution: { width: q.w, height: q.h, frameRate: 30 },
+      resolution: { width: q.w, height: q.h, frameRate: q.fps },
       contentHint: 'motion',
       systemAudio: 'include',
       selfBrowserSurface: 'exclude',
@@ -155,9 +161,12 @@ function remoteVideoTrack() {
 }
 
 function applyVideoQuality() {
-  // Kuchsiz kompyuter (past grafika) - o'rta qatlam yetarli
-  remoteVideoPub?.setVideoQuality(useGame.getState().quality === 'low' ? VideoQuality.MEDIUM : VideoQuality.HIGH);
+  // Har doim eng yuqori qatlam; internet yetmasa server o'zi pastrog'ini yuboradi
+  remoteVideoPub?.setVideoQuality(VideoQuality.HIGH);
 }
+
+/** Barda turganda kino ovozi devor ortidan eshitilgandek past */
+const movieGain = () => store().movieVolume * (useGame.getState().atBar ? 0.2 : 1);
 
 function playMovieAudio(track: RemoteTrack) {
   stopMovieAudio();
@@ -171,7 +180,7 @@ function playMovieAudio(track: RemoteTrack) {
   void el.play().catch(() => {});
   const src = ctx.createMediaStreamSource(stream);
   const gain = ctx.createGain();
-  gain.gain.value = store().movieVolume;
+  gain.gain.value = movieGain();
   // Toza stereo: fazoviy emas, to'g'ridan-to'g'ri chiqishga
   src.connect(gain).connect(ctx.destination);
   movie = { el, src, gain };
@@ -203,6 +212,7 @@ setRoomHooks({
   subscribed(track: RemoteTrack, pub: RemoteTrackPublication, p: RemoteParticipant) {
     // Faqat ruxsati bor odamning ekrani ko'rsatiladi
     if (!isPresenter(p.identity)) return;
+    (track as RemoteVideoTrack).setPlayoutDelay?.(PLAYOUT_DELAY);
     if (pub.source === Track.Source.ScreenShare) {
       remoteVideoSid = pub.trackSid;
       remoteVideoPub = pub;
@@ -224,10 +234,10 @@ setRoomHooks({
 });
 
 useScreen.subscribe((s, prev) => {
-  if (movie && s.movieVolume !== prev.movieVolume) movie.gain.gain.value = s.movieVolume;
+  if (movie && s.movieVolume !== prev.movieVolume) movie.gain.gain.value = movieGain();
 });
 useGame.subscribe((s, prev) => {
-  if (s.quality !== prev.quality) applyVideoQuality();
+  if (movie && s.atBar !== prev.atBar) movie.gain.gain.value = movieGain();
 });
 // Xonadan chiqilganda yoki egasi o'zgarganda (ruxsat yo'qoldi) ulashish to'xtaydi
 useRoom.subscribe((s, prev) => {

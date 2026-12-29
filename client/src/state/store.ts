@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { input } from '../player/input';
+import { input, isTouch } from '../player/input';
+import type { SnackId } from '../scene/snackbar/places';
 import { AVATARS, MAPS, type AvatarId, type MapId, type Pose } from '@shared/protocol.ts';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -61,6 +62,15 @@ interface GameState {
   setWheelSel: (i: number) => void;
 
   /** Barcha shaderlar kompilyatsiya qilinib, sahna silliq chizishga tayyor */
+  /** Qo'ldagi gazak va qolgan luqmalar */
+  snack: { id: SnackId; left: number } | null;
+  /** Sotuvchi bilan suhbat holati */
+  dialog: 'hello' | 'given' | 'chat' | null;
+  /** Eshikdan o'tish paytidagi qorayish */
+  fade: boolean;
+  /** Gazak baridamizmi */
+  atBar: boolean;
+
   sceneReady: boolean;
   setSceneReady: (r: boolean) => void;
 
@@ -77,7 +87,7 @@ export const useGame = create<GameState>((set) => ({
     set({ phase });
   },
 
-  quality: load('quality', ['low', 'medium', 'high'] as const, 'medium'),
+  quality: load('quality', ['low', 'medium', 'high'] as const, isTouch ? 'low' : 'medium'),
   setQuality: (quality) => {
     save('quality', quality);
     set({ quality });
@@ -119,6 +129,11 @@ export const useGame = create<GameState>((set) => ({
   setWheelOpen: (wheelOpen) => set({ wheelOpen, wheelSel: -1 }),
   wheelSel: -1,
   setWheelSel: (wheelSel) => set((s) => (s.wheelSel === wheelSel ? s : { wheelSel })),
+
+  snack: null,
+  dialog: null,
+  fade: false,
+  atBar: false,
 
   sceneReady: false,
   setSceneReady: (sceneReady) => set({ sceneReady }),

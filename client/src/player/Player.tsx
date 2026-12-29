@@ -35,6 +35,8 @@ export const localPlayer = {
   pitch: 0,
   bodyYaw: 0,
   gait: 0 as Gait,
+  /** Eshikdan o'tish: keyingi kadrda shu joyga ko'chiriladi */
+  warp: null as null | { pos: readonly [number, number, number]; yaw: number },
 };
 
 /** Vektorni o'rindiq yo'nalishiga burish (yaw 0 -> -Z) */
@@ -148,6 +150,16 @@ export function Player() {
     const playing = game.phase === 'playing';
     const k = input.keys;
 
+    if (localPlayer.warp) {
+      const { pos: [x, y, z], yaw } = localPlayer.warp;
+      localPlayer.warp = null;
+      teleport(x, y, z);
+      s.yaw = s.bodyYaw = yaw;
+      s.pitch = 0;
+      s.camY = y + EYE_HEIGHT;
+      return;
+    }
+
     // ---------------------------------------------------------------- tugmalar
     if (playing) {
       if (consumePress('KeyM')) void toggleMic();
@@ -165,7 +177,12 @@ export function Player() {
         game.setWheelOpen(false);
         if (i >= 0) requestPose(POSE_MENU[i].pose === game.pose ? null : POSE_MENU[i].pose);
       }
-      for (const item of POSE_MENU) {
+      if (consumePress('KeyG') && game.snack) {
+        useGame.setState({ snack: game.snack.left > 1 ? { ...game.snack, left: game.snack.left - 1 } : null });
+        playFootstep(false);
+      }
+      // Suhbat ochiqligida raqamlar javob tanlaydi, harakat emas
+      for (const item of game.dialog ? [] : POSE_MENU) {
         if (consumePress('Digit' + item.key)) requestPose(item.pose === game.pose ? null : item.pose);
       }
       if (consumePress('Digit0')) requestPose(null);
@@ -198,7 +215,8 @@ export function Player() {
     const seat = game.seat ? seatById.get(game.seat) : undefined;
     const pose = useGame.getState().pose;
     const moveKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-    const wantsMove = playing && moveKeys.some((c) => k.has(c));
+    const stick = Math.hypot(input.stickX, input.stickY);
+    const wantsMove = playing && (moveKeys.some((c) => k.has(c)) || stick > 0.25);
 
     // ---------------------------------------------------------------- o'rindiqda o'tirish
     if (seat) {
@@ -247,8 +265,11 @@ export function Player() {
       if (k.has('KeyS') || k.has('ArrowDown')) wish.sub(fwd);
       if (k.has('KeyD') || k.has('ArrowRight')) wish.add(right);
       if (k.has('KeyA') || k.has('ArrowLeft')) wish.sub(right);
+      if (stick > 0.15) wish.addScaledVector(fwd, input.stickY).addScaledVector(right, input.stickX);
     }
-    const running = k.has('ShiftLeft') || k.has('ShiftRight');
+    const running = k.has('ShiftLeft') || k.has('ShiftRight') || stick > 0.95;
+    // Uzoqlashsa suhbat yopiladi
+    if (wantsMove && game.dialog) useGame.setState({ dialog: null });
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(running ? RUN : WALK);
     s.vel.lerp(wish, 1 - Math.exp(-ACCEL * dt));
 

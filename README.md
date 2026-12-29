@@ -180,4 +180,9 @@ yoritiladi, shuning uchun ular zal bilan bir xil ko'rinadi va kuchsiz videokarta
 
 `W A S D` yurish · `Shift` tez yurish · sichqoncha qarash · `E` o'rindiqqa o'tirish/turish, chiroq tugmasi ·
 `F` qo'l fonari · `M` mikrofon · `V` to'liq ekran · `C` (bosib turing) yaqinlashtirish ·
-`Q` (bosib turing) harakatlar g'ildiragi yoki `1`–`9` · `0` harakatni to'xtatish · `Esc` menyu
+`G` gazakni tatib ko'rish · `Q` (bosib turing) harakatlar g'ildiragi yoki `1`–`9` · `0` harakatni to'xtatish · `Esc` menyu
+
+**Telefon:** ekranning chap qismi - joystik (oxirigacha surilsa yuguradi), o'ng qismi - qarash, tugmalar: `E`, fonar,
+mikrofon, gazak, to'liq ekran, ☰ menyu. Telefondan ekran ulashib bo'lmaydi (brauzer cheklovi).
+
+**Gazak bari:** zalning chap eshigiga qarab `E` - barga chiqiladi, sotuvchi bilan gaplashib gazak olinadi.

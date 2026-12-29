@@ -1,5 +1,11 @@
 /** Klaviatura va sichqoncha holati. */
+/** Sensorli qurilma (telefon, planshet) */
+export const isTouch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
 export const input = {
+  /** Sensorli joystik (-1..1) */
+  stickX: 0,
+  stickY: 0,
   /** O'yin rejimida (menyu ochiq emas) */
   active: false,
   /** Pointer lock ishlamagan brauzerlar uchun: sichqonchani bosib turib qarash */
@@ -41,7 +47,10 @@ export function installInput(canvas: HTMLElement) {
     input.mouseDX += e.movementX;
     input.mouseDY += e.movementY;
   };
-  const blur = () => input.keys.clear();
+  const blur = () => {
+    input.keys.clear();
+    input.stickX = input.stickY = 0;
+  };
 
   window.addEventListener('keydown', down);
   window.addEventListener('keyup', up);

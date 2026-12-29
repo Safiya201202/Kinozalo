@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { useHall } from './Hall';
 import { lightingState } from './lighting';
 import { useScreen } from '../screen/screenStore';
+import { useGame } from '../state/store';
 
 /** Ekran ulashilmaganda ko'rinadigan kutish tasviri. */
 function createIdleTexture(title: string) {
@@ -183,9 +184,10 @@ export function ScreenSurface({ mesh: screen, aspect: screenAspect, title }: { m
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.flipY = false;
     // Orqa qatorlardan qaraganda mayda detallar "jimirlamasligi" uchun mipmap
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.anisotropy = 4;
+    const low = useGame.getState().quality === 'low';
+    tex.generateMipmaps = !low; // telefon va kuchsiz videokartada har kadr mipmap qimmat
+    tex.minFilter = low ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = 8;
     const fit = () => {
       if (!el.videoWidth || !el.videoHeight) return;
       const va = el.videoWidth / el.videoHeight;
@@ -216,7 +218,14 @@ export function ScreenSurface({ mesh: screen, aspect: screenAspect, title }: { m
       s.sampleIn -= dt;
       if (s.sampleIn <= 0) {
         s.sampleIn = SAMPLE_EVERY;
-        averageColor(s.el, s.target).multiplyScalar(s.coverage);
+        // To'liq kadrni protsessorga ko'chirish qotishga olib keladi: avval 8x8 ga kichraytiriladi
+        const el = s.el;
+        void createImageBitmap(el, { resizeWidth: 8, resizeHeight: 8 })
+          .then((b) => {
+            if (s.el === el) averageColor(b, s.target).multiplyScalar(s.coverage);
+            b.close();
+          })
+          .catch(() => {});
       }
     }
     // Ekran nuri silliq o'zgaradi (kadr almashganda zal "miltillamaydi")
